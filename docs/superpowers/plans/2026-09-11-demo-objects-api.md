@@ -754,7 +754,7 @@ Append to the `tags:` list, in the voice of the existing entries:
 
 Under `components.schemas`, add `DemoObject`, `DemoObjectCreate`,
 `DemoObjectPatch`, `DemoCollectionInfo`, `DemoAuthResponse` and `DemoError`,
-matching the shapes in `apps/openapi-demo.yaml` with the deviations this build
+matching the shapes in the delivered spec with the deviations this build
 made (`token` not `apiKey`; `id` a uuid string).
 
 - [ ] **Step 3: Add the 14 paths**

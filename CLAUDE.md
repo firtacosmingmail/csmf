@@ -42,6 +42,14 @@ apps/
     functions/             Edge Functions (Deno + Hono). One directory per function.
       _shared/client.ts     Request-scoped Supabase client — every function that touches the DB should use this, forwarding the caller's Authorization header.
       _shared/http.ts        Shared pure helpers (Postgres-error → HTTP status, request-body field picking) — reusable, unit-testable logic every function's route handlers should build on.
+      demo/                  The odd one out: a self-contained re-implementation of restful-api.dev's
+                             Objects API, on the demo_objects table. Everything it needs lives in this
+                             one folder (routers, validation, helpers, tests) rather than _shared/, and
+                             every route sits behind /demo, so it can be deleted in one step. It mirrors
+                             that API's contract rather than this repo's: errors are
+                             {error, message, statusCode}, POSTs return 200, lists are bare arrays.
+                             Not part of the blog — don't copy its shape for blog features.
+                             Design: docs/superpowers/specs/2026-09-11-objects-api-design.md
     setup/                 Current-state SQL, NOT migration history — see below.
       storage/              Same convention, for Supabase Storage buckets.
 

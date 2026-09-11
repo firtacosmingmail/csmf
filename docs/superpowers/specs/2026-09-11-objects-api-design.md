@@ -1,8 +1,11 @@
 # Objects API — design
 
 **Date:** 2026-09-11
-**Source:** `apps/openapi-demo.yaml` + `apps/API_DESCRIPTION_demo.md` (a
-re-implementation of [restful-api.dev](https://restful-api.dev/))
+**Source:** a delivered OpenAPI spec and description document (a
+re-implementation of [restful-api.dev](https://restful-api.dev/)). Those two
+files were removed from the repo once this was built — the as-built contract
+lives in `apps/api-docs/openapi.yaml`, and this document records where it
+departs from what was delivered.
 **Status:** approved for implementation planning
 
 ## Goal
@@ -54,7 +57,7 @@ envelope, and `POST` returning `200` rather than `201`.
 
 ### Why not the spec's suggested layout
 
-`API_DESCRIPTION_demo.md` suggests Next.js Route Handlers. `CLAUDE.md` is
+The delivered description document suggests Next.js Route Handlers. `CLAUDE.md` is
 explicit that `apps/web` never queries the database directly — every read and
 write goes through an Edge Function, with RLS as the real enforcement layer.
 This API follows the repo, not the suggestion.
