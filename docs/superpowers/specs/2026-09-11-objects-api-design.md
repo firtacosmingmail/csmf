@@ -25,6 +25,7 @@ delivered spec* and each one has a reason.
 | Where does it live? | Supabase Edge Functions, not Next.js Route Handlers |
 | Path layout | A single `demo` function; every route is namespaced under `/demo` |
 | Code layout | Everything in `apps/supabase/functions/demo/`, including helpers |
+| Table name | `demo_objects`, namespaced like the routes |
 | Auth for the private tier | Supabase Auth JWT, `Authorization: Bearer` |
 | API keys | **Removed.** No `x-api-key`, no key table, no key issuance |
 | `/register` | **Removed** — see *Deviations* |
@@ -137,7 +138,7 @@ and both set for private-tier rows, per the delivered spec's implementation
 note.
 
 ```sql
-create table objects (
+create table demo_objects (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   data jsonb not null default '{}'::jsonb,
@@ -146,21 +147,21 @@ create table objects (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
 
-  constraint objects_name_length
+  constraint demo_objects_name_length
     check (char_length(name) between 1 and 200),
 
-  constraint objects_data_is_object
+  constraint demo_objects_data_is_object
     check (jsonb_typeof(data) = 'object'),
 
-  constraint objects_data_size
+  constraint demo_objects_data_size
     check (octet_length(data::text) <= 16384),
 
-  constraint objects_collection_name_format
+  constraint demo_objects_collection_name_format
     check (collection_name is null
            or collection_name ~ '^[a-zA-Z0-9_-]{1,64}$'),
 
   -- Public rows have neither owner nor collection; private rows have both.
-  constraint objects_tier_consistent
+  constraint demo_objects_tier_consistent
     check ((collection_name is null and owner_id is null)
            or (collection_name is not null and owner_id is not null))
 );
@@ -173,14 +174,14 @@ other table in this repo.
 Indexes:
 
 ```sql
-create index objects_public_created_at_idx
-  on objects (created_at desc) where owner_id is null;
+create index demo_objects_public_created_at_idx
+  on demo_objects (created_at desc) where owner_id is null;
 
-create index objects_owner_collection_idx
-  on objects (owner_id, collection_name, created_at desc);
+create index demo_objects_owner_collection_idx
+  on demo_objects (owner_id, collection_name, created_at desc);
 ```
 
-Plus the standard `objects_set_updated_at` trigger on `set_updated_at()`.
+Plus the standard `demo_objects_set_updated_at` trigger on `set_updated_at()`.
 
 ### RLS
 
@@ -190,26 +191,26 @@ their own private rows. The collections routes additionally filter by
 into each other even though both are reachable by the same session.
 
 ```sql
-alter table objects enable row level security;
+alter table demo_objects enable row level security;
 
 -- Public tier: anyone, but only rows that have no owner.
-create policy "public tier read"   on objects for select to anon, authenticated
+create policy "public tier read demo_objects"   on demo_objects for select to anon, authenticated
   using (owner_id is null);
-create policy "public tier insert" on objects for insert to anon, authenticated
+create policy "public tier insert demo_objects" on demo_objects for insert to anon, authenticated
   with check (owner_id is null and collection_name is null);
-create policy "public tier update" on objects for update to anon, authenticated
+create policy "public tier update demo_objects" on demo_objects for update to anon, authenticated
   using (owner_id is null) with check (owner_id is null);
-create policy "public tier delete" on objects for delete to anon, authenticated
+create policy "public tier delete demo_objects" on demo_objects for delete to anon, authenticated
   using (owner_id is null);
 
 -- Private tier: the owner, and only the owner.
-create policy "owner read"   on objects for select to authenticated
+create policy "owner read demo_objects"   on demo_objects for select to authenticated
   using (owner_id = auth.uid());
-create policy "owner insert" on objects for insert to authenticated
+create policy "owner insert demo_objects" on demo_objects for insert to authenticated
   with check (owner_id = auth.uid() and collection_name is not null);
-create policy "owner update" on objects for update to authenticated
+create policy "owner update demo_objects" on demo_objects for update to authenticated
   using (owner_id = auth.uid()) with check (owner_id = auth.uid());
-create policy "owner delete" on objects for delete to authenticated
+create policy "owner delete demo_objects" on demo_objects for delete to authenticated
   using (owner_id = auth.uid());
 ```
 
@@ -256,7 +257,7 @@ All accept `?status=`.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/demo/collections` | `[{name, objectCount, createdAt}]`, derived by grouping `objects` |
+| GET | `/demo/collections` | `[{name, objectCount, createdAt}]`, derived by grouping `demo_objects` |
 | GET | `/demo/collections/{name}/objects` | |
 | GET | `/demo/collections/{name}/objects/{id}` | |
 | POST | `/demo/collections/{name}/objects` | Creates the collection implicitly |
@@ -314,9 +315,9 @@ The spec calls for open CORS, and nothing in this repo does CORS today. Hono's
 
 ```
 apps/supabase/
-  migrations/20260911HHMMSS_objects_api.sql     new
-  setup/08_objects.sql                          new
-  types/database.ts                             + objects entry
+  migrations/20260911HHMMSS_demo_objects_api.sql     new
+  setup/08_demo_objects.sql                          new
+  types/database.ts                             + demo_objects entry
   config.toml                                   + [functions.demo]
   functions/demo/
     deno.json                                   hono, supabase-js, zod
