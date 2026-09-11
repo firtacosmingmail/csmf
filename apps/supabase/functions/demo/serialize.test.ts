@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { toCollectionInfos, toResource } from "./serialize.ts";
+import { deletedMessage, toCollectionInfos, toResource } from "./serialize.ts";
 import type { DemoObjectRow } from "./serialize.ts";
 
 function row(over: Partial<DemoObjectRow> = {}): DemoObjectRow {
@@ -61,4 +61,8 @@ Deno.test("toCollectionInfos dates a collection from its earliest object", () =>
 Deno.test("toCollectionInfos ignores rows with no collection", () => {
   assertEquals(toCollectionInfos([row({ collection_name: null })]), []);
   assertEquals(toCollectionInfos([]), []);
+});
+
+Deno.test("deletedMessage matches the delivered spec's wording", () => {
+  assertEquals(deletedMessage("7"), { message: "Object with id '7' has been deleted." });
 });

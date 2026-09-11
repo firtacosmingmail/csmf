@@ -69,3 +69,8 @@ export function toCollectionInfos(rows: DemoObjectRow[]): CollectionInfo[] {
 
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** The delivered spec's DELETE confirmation body. */
+export function deletedMessage(id: string): { message: string } {
+  return { message: `Object with id '${id}' has been deleted.` };
+}
