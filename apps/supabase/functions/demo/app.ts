@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { errorBody } from "./errors.ts";
+import { registerLoginRoutes } from "./login-routes.ts";
 import { registerObjectsRoutes } from "./objects-routes.ts";
 
 /**
@@ -17,6 +18,7 @@ export function createApp(): Hono {
   // The delivered spec calls for this to be usable as a public testing tool.
   app.use("*", cors({ origin: "*" }));
 
+  registerLoginRoutes(app);
   registerObjectsRoutes(app);
 
   app.notFound((c) => c.json(errorBody(404, "No such route."), 404));
