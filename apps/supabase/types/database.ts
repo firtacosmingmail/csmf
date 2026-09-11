@@ -82,6 +82,36 @@ export type Database = {
           },
         ]
       }
+      demo_objects: {
+        Row: {
+          collection_name: string | null
+          created_at: string
+          data: Json
+          id: string
+          name: string
+          owner_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          collection_name?: string | null
+          created_at?: string
+          data?: Json
+          id?: string
+          name: string
+          owner_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          collection_name?: string | null
+          created_at?: string
+          data?: Json
+          id?: string
+          name?: string
+          owner_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       post_blocks: {
         Row: {
           content: Json
