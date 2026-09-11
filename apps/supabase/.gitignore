@@ -6,3 +6,9 @@
 .env.keys
 .env.local
 .env.*.local
+
+# Deno
+# Per-function lock files, written when a function is typechecked against its
+# own import map (`deno check --config functions/<name>/deno.json`). The
+# project's lock file is ./deno.lock; these are throwaway.
+functions/*/deno.lock
