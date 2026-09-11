@@ -20,8 +20,21 @@ export function resolveStatusOverride(raw: string | null | undefined): number | 
 
   if (/^\d+$/.test(value)) {
     const code = Number(value);
-    return code >= 100 && code <= 599 ? code : null;
+    // Lower bound is 200, not 100: `Response` cannot be constructed with an
+    // informational status, so honouring `?status=100` would crash the route
+    // rather than simulate anything.
+    return code >= 200 && code <= 599 ? code : null;
   }
 
   return CODES_BY_NAME.get(value.toUpperCase()) ?? null;
+}
+
+/**
+ * Statuses that must not carry a response body. Constructing one with a body
+ * throws, so the override path answers these with an empty body instead.
+ */
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+export function forbidsBody(status: number): boolean {
+  return NULL_BODY_STATUSES.has(status);
 }

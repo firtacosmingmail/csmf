@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { errorBody } from "./errors.ts";
+import { registerCollectionsRoutes } from "./collections-routes.ts";
 import { registerLoginRoutes } from "./login-routes.ts";
 import { registerObjectsRoutes } from "./objects-routes.ts";
 
@@ -18,6 +19,7 @@ export function createApp(): Hono {
   // The delivered spec calls for this to be usable as a public testing tool.
   app.use("*", cors({ origin: "*" }));
 
+  registerCollectionsRoutes(app);
   registerLoginRoutes(app);
   registerObjectsRoutes(app);
 
