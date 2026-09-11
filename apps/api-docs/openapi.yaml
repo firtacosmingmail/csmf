@@ -64,6 +64,18 @@ tags:
       the cross-post admin moderation queue. Public submission and a
       single post's approved comments are under `posts` instead (`GET`/
       `POST /posts/{id}/comments`).
+  - name: demo
+    description: >
+      The `demo` Edge Function (`apps/supabase/functions/demo/`) — a
+      re-implementation of restful-api.dev's Objects API, kept entirely
+      behind `/demo` and backed by the `demo_objects` table. It is a
+      self-contained demo surface, not part of the blog, and it mirrors that
+      API's contract rather than this one's conventions: errors come back as
+      `{error, message, statusCode}` instead of `{error}`, successful `POST`s
+      return `200` rather than `201`, and list endpoints return a bare array
+      rather than a named envelope. The delivered spec's `x-api-key` and
+      `/register` are deliberately absent — see the design doc at
+      `docs/superpowers/specs/2026-09-11-objects-api-design.md`.
 paths:
   /posts:
     get:
@@ -1292,7 +1304,504 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /demo/login:
+    post:
+      tags: [demo]
+      summary: Sign in and get a token for the collections tier
+      description: >
+        The demo API's own sign-in endpoint — a thin, demo-shaped alias of
+        `POST /auth`. The delivered spec returns an `apiKey` here; this build
+        returns the Supabase session token instead, so the collections tier
+        can be scoped by `auth.uid()` and RLS stays the real enforcement
+        layer. There is no `/demo/register`: any authenticated session is the
+        admin under this project's RLS model, so open signup would create
+        blog admins rather than sandboxed demo accounts.
+      operationId: demoLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoAuthResponse"
+        "401":
+          description: Bad credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "422":
+          description: Malformed request body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+
+  /demo/objects:
+    get:
+      tags: [demo]
+      summary: List public objects
+      description: >
+        The shared, unauthenticated store. Only ownerless rows are ever
+        returned, so an authenticated caller's private collection objects do
+        not appear here. Repeatable `?id=` narrows the result; ids that are
+        not uuids are ignored rather than rejected, so a mixed filter still
+        returns the rows that do match. Returns a bare array.
+      operationId: listDemoObjects
+      security: []
+      parameters:
+        - name: id
+          in: query
+          required: false
+          description: Repeatable id filter, e.g. `?id=<uuid>&id=<uuid>`.
+          schema:
+            type: array
+            items:
+              type: string
+              format: uuid
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DemoObject"
+    post:
+      tags: [demo]
+      summary: Create a public object
+      description: >
+        Returns `200`, not `201` — the delivered spec's contract. Capped at
+        10000 objects across the whole public store; past that the endpoint
+        answers `507`.
+      operationId: createDemoObject
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemoObjectInput"
+      responses:
+        "200":
+          description: The created object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoObject"
+        "413":
+          description: Request body over 1 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "422":
+          description: Missing/blank `name`, oversized `data`, or a `data` that is not a JSON object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "507":
+          description: The public store has reached its 10000-object cap.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+
+  /demo/objects/{id}:
+    parameters:
+      - $ref: "#/components/parameters/DemoObjectId"
+    get:
+      tags: [demo]
+      summary: Get one public object
+      operationId: getDemoObject
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoObject"
+        "404":
+          description: No such object. Also returned for a malformed (non-uuid) id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+    put:
+      tags: [demo]
+      summary: Replace a public object
+      description: A full replace — omitting `data` resets the blob to `{}`.
+      operationId: replaceDemoObject
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemoObjectInput"
+      responses:
+        "200":
+          description: The updated object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoObject"
+        "404":
+          description: No such object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "422":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+    patch:
+      tags: [demo]
+      summary: Partially update a public object
+      description: Only the supplied fields change. An empty body is a no-op read.
+      operationId: patchDemoObject
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemoObjectPatch"
+      responses:
+        "200":
+          description: The updated object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoObject"
+        "404":
+          description: No such object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "422":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+    delete:
+      tags: [demo]
+      summary: Delete a public object
+      operationId: deleteDemoObject
+      security: []
+      responses:
+        "200":
+          description: Deletion confirmation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoDeleted"
+        "404":
+          description: No such object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+
+  /demo/collections:
+    get:
+      tags: [demo]
+      summary: List the caller's collections
+      description: >
+        Collections are derived, not stored — one exists exactly as long as it
+        holds at least one object, and is dated from its earliest one. Deleting
+        the last object in a collection makes it disappear from this list.
+      operationId: listDemoCollections
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/DemoStatusOverride"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DemoCollectionInfo"
+        "401":
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+
+  /demo/collections/{collectionName}/objects:
+    parameters:
+      - $ref: "#/components/parameters/DemoCollectionName"
+      - $ref: "#/components/parameters/DemoStatusOverride"
+    get:
+      tags: [demo]
+      summary: List objects in a collection
+      operationId: listDemoCollectionObjects
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DemoObject"
+        "401":
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "422":
+          description: Malformed collection name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+    post:
+      tags: [demo]
+      summary: Add an object to a collection
+      description: >
+        Creates the collection implicitly if it does not exist. Returns `200`,
+        not `201`. Capped at 50 collections per caller and 200 objects per
+        collection; past either the endpoint answers `507`.
+      operationId: createDemoCollectionObject
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemoObjectInput"
+      responses:
+        "200":
+          description: The created object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoObject"
+        "401":
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "413":
+          description: Request body over 1 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "422":
+          description: Malformed collection name, or a body that failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "507":
+          description: Collection or per-caller collection count is at its cap.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+
+  /demo/collections/{collectionName}/objects/{id}:
+    parameters:
+      - $ref: "#/components/parameters/DemoCollectionName"
+      - $ref: "#/components/parameters/DemoObjectId"
+      - $ref: "#/components/parameters/DemoStatusOverride"
+    get:
+      tags: [demo]
+      summary: Get one object from a collection
+      operationId: getDemoCollectionObject
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoObject"
+        "401":
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "404":
+          description: No such object in this collection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+    put:
+      tags: [demo]
+      summary: Replace an object in a collection
+      description: A full replace — omitting `data` resets the blob to `{}`.
+      operationId: replaceDemoCollectionObject
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemoObjectInput"
+      responses:
+        "200":
+          description: The updated object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoObject"
+        "401":
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "404":
+          description: No such object in this collection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "422":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+    patch:
+      tags: [demo]
+      summary: Partially update an object in a collection
+      operationId: patchDemoCollectionObject
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemoObjectPatch"
+      responses:
+        "200":
+          description: The updated object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoObject"
+        "401":
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "404":
+          description: No such object in this collection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "422":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+    delete:
+      tags: [demo]
+      summary: Delete an object from a collection
+      operationId: deleteDemoCollectionObject
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Deletion confirmation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoDeleted"
+        "401":
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+        "404":
+          description: No such object in this collection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoError"
+
 components:
+  parameters:
+    DemoObjectId:
+      name: id
+      in: path
+      required: true
+      description: The object's uuid. A malformed id is answered with 404, not 400.
+      schema:
+        type: string
+        format: uuid
+    DemoCollectionName:
+      name: collectionName
+      in: path
+      required: true
+      description: Collection name. Created implicitly by the first object written to it.
+      schema:
+        type: string
+        pattern: "^[a-zA-Z0-9_-]{1,64}$"
+    DemoStatusOverride:
+      name: status
+      in: query
+      required: false
+      description: >
+        Forces the response status, so a client can exercise its error
+        handling against a real response. Accepts a numeric code (`401`) or a
+        symbolic name (`NOT_FOUND`, case-insensitive). A non-2xx override
+        short-circuits the route before the auth check and before any database
+        work, and returns the standard error envelope for that code; a 2xx
+        override returns the route's normal success body at that status.
+        Values outside 200–599, and anything unrecognised, are ignored — a
+        typo leaves the route behaving normally rather than looking like a
+        server bug. 204, 205 and 304 come back with an empty body.
+      schema:
+        type: string
+        example: "401"
   securitySchemes:
     apikey:
       type: apiKey
@@ -1670,3 +2179,105 @@ components:
       properties:
         error:
           type: string
+    DemoObjectData:
+      type: object
+      description: Arbitrary caller-defined JSON object. No fixed schema; stored as jsonb.
+      additionalProperties: true
+      example:
+        year: 2019
+        price: 1849.99
+        CPU model: "Intel Core i9"
+    DemoObject:
+      type: object
+      required: [id, name, data, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: >
+            A uuid rendered as a string. The delivered spec requires a string
+            id and discourages sequential integers; uuid also matches every
+            other table in this project.
+        name:
+          type: string
+          maxLength: 200
+        data:
+          $ref: "#/components/schemas/DemoObjectData"
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        updatedAt:
+          type: string
+          format: date-time
+          readOnly: true
+    DemoObjectInput:
+      type: object
+      required: [name]
+      description: Used by POST and PUT. On PUT, omitting `data` resets it to `{}`.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        data:
+          $ref: "#/components/schemas/DemoObjectData"
+    DemoObjectPatch:
+      type: object
+      description: Any subset of the updatable fields. Omitted fields are left alone.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        data:
+          $ref: "#/components/schemas/DemoObjectData"
+    DemoCollectionInfo:
+      type: object
+      properties:
+        name:
+          type: string
+        objectCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+          description: The creation time of the collection's earliest object.
+    DemoAuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          description: >
+            Supabase session access token. Send as `Authorization: Bearer
+            <token>` on the collections routes. Named `token`, not `apiKey` as
+            in the delivered spec, because it is a JWT rather than an API key.
+        expiresAt:
+          type: string
+          format: date-time
+    DemoDeleted:
+      type: object
+      properties:
+        message:
+          type: string
+          example: "Object with id '7' has been deleted."
+    DemoError:
+      type: object
+      description: >
+        The demo API's error envelope — restful-api.dev's shape, not this
+        project's `{error}`. Used by every non-2xx response under `/demo`.
+      required: [error, message, statusCode]
+      properties:
+        error:
+          type: string
+          description: Symbolic name, e.g. NOT_FOUND.
+          example: NOT_FOUND
+        message:
+          type: string
+          example: "Object with id '99' not found."
+        statusCode:
+          type: integer
+          example: 404
