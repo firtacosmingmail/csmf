@@ -10,9 +10,9 @@ re-implementation of [restful-api.dev](https://restful-api.dev/))
 Add a schema-flexible CRUD store for arbitrary JSON "objects" to the csmf.ro
 backend, in two tiers:
 
-- **Public** — `/objects`, no auth, one shared store.
-- **Private** — `/collections/{name}/objects`, authenticated, scoped to the
-  caller, with collections created implicitly on first write.
+- **Public** — `/demo/objects`, no auth, one shared store.
+- **Private** — `/demo/collections/{name}/objects`, authenticated, scoped to
+  the caller, with collections created implicitly on first write.
 
 The delivered spec is the contract. Where it conflicts with this repo's
 architecture, the deviations are enumerated under *Deviations from the
@@ -23,7 +23,8 @@ delivered spec* and each one has a reason.
 | Question | Decision |
 |---|---|
 | Where does it live? | Supabase Edge Functions, not Next.js Route Handlers |
-| Path layout | One function per top-level path segment (`objects`, `collections`, `login`) |
+| Path layout | A single `demo` function; every route is namespaced under `/demo` |
+| Code layout | Everything in `apps/supabase/functions/demo/`, including helpers |
 | Auth for the private tier | Supabase Auth JWT, `Authorization: Bearer` |
 | API keys | **Removed.** No `x-api-key`, no key table, no key issuance |
 | `/register` | **Removed** — see *Deviations* |
@@ -38,6 +39,7 @@ Each one is a deliberate call, not an oversight.
 | Spec says | This build | Why |
 |---|---|---|
 | Next.js Route Handlers | Supabase Edge Functions | `CLAUDE.md`: `apps/web` never touches the database directly |
+| Top-level `/objects`, `/collections`, `/login` | All namespaced under `/demo` | One deploy unit; keeps a demo API from claiming generic top-level function names next to the blog's own |
 | `x-api-key` header | `Authorization: Bearer` | The credential is a JWT; naming it an API key would be misleading |
 | `/register` creates accounts | Removed | Open signup would mint blog admins — see *Why `/register` is gone* |
 | `AuthResponse.apiKey` | `AuthResponse.token` | Same reason; the field no longer holds an API key |
@@ -56,27 +58,36 @@ explicit that `apps/web` never queries the database directly — every read and
 write goes through an Edge Function, with RLS as the real enforcement layer.
 This API follows the repo, not the suggestion.
 
-### Function layout
+### One function, one folder
 
-Supabase routes by function name (`/functions/v1/<name>/...`), so a path's
-first segment *is* a function. Three functions, each a thin Hono shim over
-shared modules:
+Supabase routes by function name (`/functions/v1/<name>/...`), so the whole
+API lives behind a single `demo` function and every path carries the `/demo`
+prefix:
 
-| Function | Serves | Auth |
-|---|---|---|
-| `objects` | `/objects`, `/objects/{id}` | none |
-| `collections` | `/collections`, `/collections/{name}/objects[/{id}]` | Bearer JWT |
-| `login` | `/login` | none (this is where a caller gets a token) |
+```
+https://<project>.supabase.co/functions/v1/demo/objects
+https://<project>.supabase.co/functions/v1/demo/collections/{name}/objects
+https://<project>.supabase.co/functions/v1/demo/login
+```
 
-All three get `verify_jwt = false` in `config.toml`. The `collections`
-function validates the JWT itself rather than letting the platform reject the
-request, so a missing or bad token returns this API's own `401` envelope
-instead of the platform's.
+A Hono app with `basePath("/demo")` mounts three routers. The function gets
+`verify_jwt = false` in `config.toml`: `/demo/objects` and `/demo/login` are
+unauthenticated by design, and the collections routes validate the JWT
+themselves so a missing or bad token returns this API's own `401` envelope
+rather than the platform's.
+
+Everything — routers, validation, helpers, tests — lives in
+`apps/supabase/functions/demo/`. Nothing is added to `functions/_shared/`.
+That folder is for helpers shared *between* functions; this API is one
+function and one self-contained feature, and keeping it whole means it can be
+deleted in one `rm -rf` when the demo has served its purpose. The one thing it
+does import from `_shared/` is `client.ts`, which is the repo-wide rule for
+database access.
 
 ### Authentication
 
-`POST /login` proxies Supabase Auth (GoTrue) password grant and returns the
-demo spec's `AuthResponse` shape with the JWT in place of an API key:
+`POST /demo/login` proxies Supabase Auth (GoTrue) password grant and returns
+the demo spec's `AuthResponse` shape with the JWT in place of an API key:
 
 ```json
 { "token": "<supabase access token>", "expiresAt": "2026-09-11T12:00:00Z" }
@@ -84,18 +95,18 @@ demo spec's `AuthResponse` shape with the JWT in place of an API key:
 
 It reuses `functions/_shared/auth.ts` (`validateSignInInput`,
 `gotrueErrorMessage`, `statusForGotrueError`, `sessionResponse`) — the same
-helpers behind the existing `POST /auth`. `/login` is deliberately a thin,
-demo-shaped alias of `/auth`; the duplication is three lines of response
+helpers behind the existing `POST /auth`. `/demo/login` is deliberately a
+thin, demo-shaped alias of `/auth`; the duplication is three lines of response
 mapping, not a second auth implementation.
 
-Callers then send `Authorization: Bearer <token>` to every `/collections`
-route.
+Callers then send `Authorization: Bearer <token>` to every
+`/demo/collections` route.
 
 ### Why there is no service-role escape hatch
 
 An earlier draft of this design had the private tier owned by API-key accounts
 that Supabase Auth knew nothing about. `auth.uid()` would have been `null` for
-those rows, so RLS could not scope them, and the functions would have needed
+those rows, so RLS could not scope them, and the function would have needed
 the service role — a direct violation of `CLAUDE.md`.
 
 Anchoring the private tier to Supabase Auth removes that entirely.
@@ -116,8 +127,8 @@ second admin.
 "Admin-only register" was also considered and is meaningless here: it would
 only let the single admin mint more admins.
 
-So `/register` is dropped. In practice `/login` is the admin signing in, and
-the private tier is the admin's own set of named collections.
+So `/register` is dropped. In practice `/demo/login` is the admin signing in,
+and the private tier is the admin's own set of named collections.
 
 ## Data model
 
@@ -174,7 +185,7 @@ Plus the standard `objects_set_updated_at` trigger on `set_updated_at()`.
 ### RLS
 
 Policies are OR'd, so an authenticated caller can reach public rows *and*
-their own private rows. The `collections` routes additionally filter by
+their own private rows. The collections routes additionally filter by
 `owner_id` and `collection_name` explicitly, so the two tiers never bleed
 into each other even though both are reachable by the same session.
 
@@ -224,52 +235,52 @@ constraint can express it, in the function where it needs a count.
 
 ## Endpoints
 
-### Public tier — `objects` function
+### Public tier
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/objects` | Repeatable `?id=` filter. Public rows only (`owner_id is null`) |
-| GET | `/objects/{id}` | `404` if missing |
-| POST | `/objects` | `{name, data}` → created object, `200` (spec says 200, not 201) |
-| PUT | `/objects/{id}` | Full replace; omitted `data` resets to `{}` |
-| PATCH | `/objects/{id}` | Only supplied fields change |
-| DELETE | `/objects/{id}` | `{ "message": "Object with id '…' has been deleted." }` |
+| GET | `/demo/objects` | Repeatable `?id=` filter. Public rows only (`owner_id is null`) |
+| GET | `/demo/objects/{id}` | `404` if missing |
+| POST | `/demo/objects` | `{name, data}` → created object, `200` (spec says 200, not 201) |
+| PUT | `/demo/objects/{id}` | Full replace; omitted `data` resets to `{}` |
+| PATCH | `/demo/objects/{id}` | Only supplied fields change |
+| DELETE | `/demo/objects/{id}` | `{ "message": "Object with id '…' has been deleted." }` |
 
 An `?id=` value that is not a valid uuid is ignored rather than erroring, so a
 mixed filter still returns the rows that do match.
 
-### Private tier — `collections` function
+### Private tier
 
 All require `Authorization: Bearer <token>`; missing or invalid → `401`.
 All accept `?status=`.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/collections` | `[{name, objectCount, createdAt}]`, derived by grouping `objects` |
-| GET | `/collections/{name}/objects` | |
-| GET | `/collections/{name}/objects/{id}` | |
-| POST | `/collections/{name}/objects` | Creates the collection implicitly |
-| PUT | `/collections/{name}/objects/{id}` | |
-| PATCH | `/collections/{name}/objects/{id}` | |
-| DELETE | `/collections/{name}/objects/{id}` | |
+| GET | `/demo/collections` | `[{name, objectCount, createdAt}]`, derived by grouping `objects` |
+| GET | `/demo/collections/{name}/objects` | |
+| GET | `/demo/collections/{name}/objects/{id}` | |
+| POST | `/demo/collections/{name}/objects` | Creates the collection implicitly |
+| PUT | `/demo/collections/{name}/objects/{id}` | |
+| PATCH | `/demo/collections/{name}/objects/{id}` | |
+| DELETE | `/demo/collections/{name}/objects/{id}` | |
 
 Collections are not a table — a collection exists exactly as long as it has at
-least one object. `GET /collections` is a group-by over the caller's rows, and
-deleting the last object in a collection makes it disappear. This matches the
-spec's "created implicitly on first write" and avoids a table that can drift
-out of sync with its contents.
+least one object. `GET /demo/collections` is a group-by over the caller's rows,
+and deleting the last object in a collection makes it disappear. This matches
+the spec's "created implicitly on first write" and avoids a table that can
+drift out of sync with its contents.
 
-### `login` function
+### Login
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/login` | `{email, password}` → `{token, expiresAt}`; `401` on bad credentials |
+| POST | `/demo/login` | `{email, password}` → `{token, expiresAt}`; `401` on bad credentials |
 
 ## Status-code override
 
-`?status=` on any `/collections` route forces the response status, so clients
-can exercise their error paths against a real response. Accepts a numeric code
-(`?status=401`) or a symbolic name (`?status=NOT_FOUND`).
+`?status=` on any `/demo/collections` route forces the response status, so
+clients can exercise their error paths against a real response. Accepts a
+numeric code (`?status=401`) or a symbolic name (`?status=NOT_FOUND`).
 
 Semantics:
 
@@ -291,13 +302,13 @@ This API uses the delivered spec's envelope:
 ```
 
 Every other function in this repo returns `{ "error": "<message>" }`. The
-deviation is contained: it applies only to the three functions in this feature,
-which exist to mirror restful-api.dev's contract.
+deviation is contained: it applies only to the `demo` function, which exists to
+mirror restful-api.dev's contract.
 
 ## CORS
 
 The spec calls for open CORS, and nothing in this repo does CORS today. Hono's
-`cors()` middleware, origin `*`, on these three functions only.
+`cors()` middleware, origin `*`, on the `demo` function only.
 
 ## Files
 
@@ -306,28 +317,32 @@ apps/supabase/
   migrations/20260911HHMMSS_objects_api.sql     new
   setup/08_objects.sql                          new
   types/database.ts                             + objects entry
-  config.toml                                   + 3 [functions.*] blocks
-  functions/_shared/objects-api/
-    errors.ts        errors.test.ts             error envelope, status names
-    status-override.ts  status-override.test.ts ?status= resolution
-    validation.ts    validation.test.ts         zod schemas, id-filter parsing
-    limits.ts        limits.test.ts             caps and size checks
-    serialize.ts     serialize.test.ts          row -> ObjectResource
-  functions/objects/index.ts       + deno.json  new
-  functions/collections/index.ts   + deno.json  new
-  functions/login/index.ts         + deno.json  new
+  config.toml                                   + [functions.demo]
+  functions/demo/
+    deno.json                                   hono, supabase-js, zod
+    index.ts                                    Deno.serve(app.fetch)
+    app.ts                                      Hono basePath("/demo"), CORS, routers
+    objects-routes.ts                           public tier
+    collections-routes.ts                       private tier
+    login-routes.ts                             GoTrue proxy
+    errors.ts          errors.test.ts           error envelope, status names
+    status-override.ts status-override.test.ts  ?status= resolution
+    validation.ts      validation.test.ts       zod schemas, id-filter parsing
+    limits.ts          limits.test.ts           caps and size checks
+    serialize.ts       serialize.test.ts        row -> ObjectResource
 
-apps/api-docs/openapi.yaml                      + objects/collections/login
+apps/api-docs/openapi.yaml                      + demo tag and its routes
 ```
 
-`_shared/objects-api/` is a subdirectory where the rest of `_shared/` is flat.
-Five focused modules justify the folder, and it keeps this demo API visibly
-separate from the blog's own helpers.
+`index.ts` is kept to `Deno.serve(app.fetch)` so `app.ts` stays importable —
+it is the seam that makes route-level tests possible later without a running
+edge runtime.
 
 ## Testing
 
-Per `CLAUDE.md`, the non-I/O logic is extracted into the `_shared/objects-api/`
-modules and tested there with Deno's runner, rather than testing handlers.
+Per `CLAUDE.md`, the non-I/O logic is extracted into the pure modules above and
+tested with Deno's runner (`deno test functions/` already picks up any
+`*.test.ts` under `functions/`), rather than testing handlers.
 
 | Module | Covered |
 |---|---|
@@ -343,7 +358,7 @@ called done.
 ## Out of scope
 
 - `/register` and any signup surface (see above).
-- Pagination on `/objects`. The spec has none, and the 10,000-row cap keeps
-  the response bounded.
+- Pagination on `/demo/objects`. The spec has none, and the 10,000-row cap
+  keeps the response bounded.
 - A `collections` table. Collections stay derived.
 - Any `apps/web` UI. This is a backend-only API.
