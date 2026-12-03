@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { defaultLocale, isLocale, type Locale } from "@/i18n/locales";
+import { isStandalonePage } from "@/lib/standalone-pages";
 
 // Public routes are locale-prefixed (/en/..., /ro/...); /admin isn't (it's
 // a single-admin tool, not translated). This proxy does two unrelated
@@ -14,8 +15,9 @@ export async function proxy(request: NextRequest) {
     return updateSession(request);
   }
 
-  // Leave static assets (favicon.ico, /file.svg, etc.) alone.
-  if (/\.[a-zA-Z0-9]+$/.test(pathname)) {
+  // Leave static assets (favicon.ico, /file.svg, etc.) and the standalone
+  // HTML pages (rewritten to public/ in next.config.ts) alone.
+  if (/\.[a-zA-Z0-9]+$/.test(pathname) || isStandalonePage(pathname)) {
     return NextResponse.next();
   }
 
