@@ -476,3 +476,23 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/newsletter/deno.json"
 entrypoint = "./functions/newsletter/index.ts"
+
+# Issues the admin session token non-browser clients (the csmf-api skill,
+# scripts, CI) attach to every other function. verify_jwt = false by
+# necessity: this is where a caller goes to *get* a JWT.
+[functions.auth]
+enabled = true
+verify_jwt = false
+import_map = "./functions/auth/deno.json"
+entrypoint = "./functions/auth/index.ts"
+
+# The demo Objects API (a re-implementation of restful-api.dev) — everything
+# under /demo, backed by the demo_objects table. verify_jwt = false because
+# /demo/objects and /demo/login are unauthenticated by design; the
+# /demo/collections routes check the bearer token themselves so they can answer
+# with this API's own {error, message, statusCode} envelope.
+[functions.demo]
+enabled = true
+verify_jwt = false
+import_map = "./functions/demo/deno.json"
+entrypoint = "./functions/demo/index.ts"
